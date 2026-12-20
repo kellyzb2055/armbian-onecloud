@@ -32,12 +32,18 @@ jobs:
       - id: get
         name: Get repositories information
         run: |
-          TIME="$(curl https://api.github.com/repos/${SCRIPT_REPO}/actions/runs/${GITHUB_RUN_ID} | jq -r .created_at)"
+          AUTH_HEADER="Authorization: Bearer ${{ github.token }}"
+          TIME="$(curl -fsSL -H "$AUTH_HEADER" "https://api.github.com/repos/${SCRIPT_REPO}/actions/runs/${GITHUB_RUN_ID}" | jq -r .created_at)"
           TAG="ci-$(date -d "${TIME}" -u +'%Y%m%d-%H%M%S-%Z')"
 
-          SCRIPT_SHA=$(curl https://api.github.com/repos/${SCRIPT_REPO}/commits/${SCRIPT_REF} | jq -r .sha)
-          UBOOT_TAG=$(curl https://api.github.com/repos/${UBOOT_REPO}/releases/${UBOOT_RELEASE} | jq -r .tag_name)
-          ARMBIAN_SHA=$(curl https://api.github.com/repos/${ARMBIAN_REPO}/commits/${ARMBIAN_REF} | jq -r .sha)
+          SCRIPT_SHA=$(curl -fsSL -H "$AUTH_HEADER" "https://api.github.com/repos/${SCRIPT_REPO}/commits/${SCRIPT_REF}" | jq -r .sha)
+          UBOOT_TAG=$(curl -fsSL -H "$AUTH_HEADER" "https://api.github.com/repos/${UBOOT_REPO}/releases/${UBOOT_RELEASE}" | jq -r .tag_name)
+          ARMBIAN_SHA=$(curl -fsSL -H "$AUTH_HEADER" "https://api.github.com/repos/${ARMBIAN_REPO}/commits/${ARMBIAN_REF}" | jq -r .sha)
+
+          if [[ -z "$UBOOT_TAG" || "$UBOOT_TAG" == "null" ]]; then
+            echo "::error::Failed to fetch UBOOT_TAG for ${UBOOT_REPO}@${UBOOT_RELEASE}"
+            exit 1
+          fi
 
           cat <<EOF | sed -E 's/^  //' >>$GITHUB_ENV
             TIME=$TIME
@@ -206,11 +212,11 @@ jobs:
           - minimal
           # - cli
           # - desktop
-        include:
-          - TYPE: desktop
-            DESKTOP_ENVIRONMENT: xfce
-            DESKTOP_ENVIRONMENT_CONFIG_NAME: config_base
-            DESKTOP_APPGROUPS_SELECTED: ""
+        # include:
+        #   - TYPE: desktop
+        #     DESKTOP_ENVIRONMENT: xfce
+        #     DESKTOP_ENVIRONMENT_CONFIG_NAME: config_base
+        #     DESKTOP_APPGROUPS_SELECTED: ""
 
     steps:
       - name: Import env
@@ -267,7 +273,7 @@ jobs:
 
       - name: Install Dependents
         run: |
-          sudo apt install img2simg
+          sudo apt-get install -y android-sdk-libsparse-utils
 
           ver="v0.3.1"
           curl -L -o ./AmlImg https://github.com/hzyitc/AmlImg/releases/download/$ver/AmlImg_${ver}_linux_amd64
