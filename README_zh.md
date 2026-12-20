@@ -18,12 +18,11 @@
 
 ### `BOARD`=`onecloud`
 
-### `BRANCH`={`edge`,`current`}
+### `BRANCH`=`current`
 
 | BRANCH    | 内核版本 | eMMC | HDMI | VPU |
 | :-:       | :-:     | :-:  | :-:  | :-: |
-| `edge`    | `v6.6`  | ✔️¹  | ✔️² | ✔️² |
-| `current` | `v6.1`  | ✔️¹  | ✔️² | ✔️² |
+| `current` | `v6.12` | ✔️¹  | ✔️² | ✔️² |
 
 > ¹: 需要补丁
 >
@@ -48,9 +47,9 @@ fatload ${bootdev} 0x20800000 boot.scr && autoscr 0x20800000
 
 ## `GPIO`
 
-板子上面有一个44脚的空焊盘(推测可能是WiFi模块)。上面有大量直连`SoC`的引脚，可用作`GPIO`。
+板子上面有一个预留的SDIO WiFi模块。上面有大量直连`SoC`的引脚，可用作`GPIO`。
 
-具体定义参见`dts`(由 `patch/kernel/meson-{edge,current}/onecloud-0001-add-dts.patch` 添加)
+具体定义参见`dts`(由 `patch/kernel/archive/meson-6.12/onecloud-0001-add-dts.patch` 添加)
 
 注：`dts`中的引脚是在`V1.0的板子`上测量出来的，未在`V1.3的板子`上面验证。
 
