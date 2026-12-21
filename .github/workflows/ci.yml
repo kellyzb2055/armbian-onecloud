@@ -16,6 +16,7 @@ env:
   UBOOT_BURNIMG: eMMC.burn.img
   ARMBIAN_REPO: armbian/build
   ARMBIAN_REF: main
+  TARGET_KERNEL_TAG: v6.12.123
   PATCHES: ""
   PATCHES_DISABLED: 4077,5076,5082
 
@@ -148,6 +149,16 @@ jobs:
           repository: ${{ env.ARMBIAN_REPO }}
           ref: ${{ env.ARMBIAN_SHA }}
 
+      - name: Checkout patch scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SCRIPT_REPO }}
+          ref: ${{ env.SCRIPT_SHA }}
+          path: _wf
+
+      - name: Patch meson_common.inc and VCLK/HDMI Hz fixes
+        run: python3 _wf/.github/scripts/patch_612.py && rm -rf _wf
+
       - name: "Apply patch ${{ env.PATCHES }}"
         if: ${{ env.PATCHES }}
         run: |
@@ -228,6 +239,16 @@ jobs:
         with:
           repository: ${{ env.ARMBIAN_REPO }}
           ref: ${{ env.ARMBIAN_SHA }}
+
+      - name: Checkout patch scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SCRIPT_REPO }}
+          ref: ${{ env.SCRIPT_SHA }}
+          path: _wf
+
+      - name: Patch meson_common.inc and VCLK/HDMI Hz fixes
+        run: python3 _wf/.github/scripts/patch_612.py && rm -rf _wf
 
       - name: "Apply patch ${{ env.PATCHES }}"
         if: ${{ env.PATCHES }}
