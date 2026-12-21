@@ -1,4 +1,4 @@
-name: Exp Kernel 6.12.123 (VCLK Hz fix)
+name: Exp Kernel 6.12.123
 
 on:
   workflow_dispatch:
@@ -7,6 +7,7 @@ on:
       - exp-kernel-6.12.123
     paths:
       - .github/workflows/build-kernel-6.12.123.yml
+      - .github/scripts/patch_612.py
 
 env:
   ARMBIAN_REPO: armbian/build
@@ -18,104 +19,27 @@ permissions:
 
 jobs:
   build-kernel:
-    name: Build kernel ${{ env.TARGET_KERNEL_TAG }} (VCLK Hz fix)
+    name: Build kernel v6.12.123 (VCLK Hz fix)
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout workflow repo scripts
+        uses: actions/checkout@v4
+        with:
+          path: wf
+
       - name: Checkout armbian/build
         uses: actions/checkout@v4
         with:
           repository: ${{ env.ARMBIAN_REPO }}
           ref: ${{ env.ARMBIAN_REF }}
+          path: build
 
-      - name: Patch meson_common.inc to use ${{ env.TARGET_KERNEL_TAG }} & fix 0057 VCLK kHz->Hz
-        run: |
-          python3 - <<'PY'
-          import os, pathlib
-
-          tag = os.environ["TARGET_KERNEL_TAG"]
-
-          # 1. Bump KERNELBRANCH in meson_common.inc
-          inc = pathlib.Path("config/sources/families/include/meson_common.inc")
-          s = inc.read_text()
-          old = 'declare -g KERNELBRANCH="tag:v6.12.28"'
-          assert old in s, f"Expected line not found in {inc}"
-          s = s.replace(old, f'declare -g KERNELBRANCH="tag:{tag}"', 1)
-          inc.write_text(s)
-          print(f"Updated {inc} -> tag:{tag}")
-
-          # 2. Update 0057 VCLK patch for Linux 6.12.32+ Hz/u64 DRM API
-          p = pathlib.Path("patch/kernel/archive/meson-6.12/0057-drm-meson-Meson8-Meson8b-Meson8m2-VCLK-HACK.patch")
-          t = p.read_text()
-
-          replacements = [
-              # Update hunk context signatures to match v6.12.123 (unsigned long long)
-              (
-                  "meson_vclk_dmt_supported_freq(struct meson_drm *priv, unsigned int freq)",
-                  "meson_vclk_dmt_supported_freq(struct meson_drm *priv, unsigned long long freq)",
-              ),
-              (
-                  "meson_vclk_vic_supported_freq(struct meson_drm *priv, unsigned int phy_freq,",
-                  "meson_vclk_vic_supported_freq(struct meson_drm *priv, unsigned long long phy_freq,",
-              ),
-              (
-                  "void meson_vclk_setup(struct meson_drm *priv, unsigned int target,\n \t\t      unsigned int phy_freq, unsigned int vclk_freq,\n \t\t      unsigned int venc_freq, unsigned int dac_freq,",
-                  "void meson_vclk_setup(struct meson_drm *priv, unsigned int target,\n \t\t      unsigned long long phy_freq, unsigned long long vclk_freq,\n \t\t      unsigned long long venc_freq, unsigned long long dac_freq,",
-              ),
-              # Fix meson_vclk_set_rate_exclusive: rate_khz -> rate_hz (no * 1000UL!)
-              (
-                  "+\t\t\t\t\t unsigned int rate_khz)",
-                  "+\t\t\t\t\t unsigned long long rate_hz)",
-              ),
-              (
-                  "+\tret = clk_set_rate_exclusive(clk, rate_khz * 1000UL);",
-                  "+\tret = clk_set_rate_exclusive(clk, (unsigned long)rate_hz);",
-              ),
-              # Fix meson_vclk_enable_ccf parameter types & log units
-              (
-                  "+\t\t\t\t bool hdmi_use_enci, unsigned int phy_freq,\n+\t\t\t\t unsigned int dac_freq, unsigned int venc_freq)",
-                  "+\t\t\t\t bool hdmi_use_enci, unsigned long long phy_freq,\n+\t\t\t\t unsigned long long dac_freq, unsigned long long venc_freq)",
-              ),
-              (
-                  '"Failed to set TMDS clock to %ukHz: %d\\n"',
-                  '"Failed to set TMDS clock to %lluHz: %d\\n"',
-              ),
-              (
-                  '"Failed to set VENC clock to %ukHz while TMDS clock is %ukHz: %d\\n"',
-                  '"Failed to set VENC clock to %lluHz while TMDS clock is %lluHz: %d\\n"',
-              ),
-              (
-                  '"Failed to set pixel clock to %ukHz while TMDS clock is %ukHz: %d\\n"',
-                  '"Failed to set pixel clock to %lluHz while TMDS clock is %lluHz: %d\\n"',
-              ),
-              (
-                  '"Failed to re-enable the VENC clock at %ukHz: %d\\n"',
-                  '"Failed to re-enable the VENC clock at %lluHz: %d\\n"',
-              ),
-              (
-                  '"Failed to re-enable the pixel clock at %ukHz: %d\\n"',
-                  '"Failed to re-enable the pixel clock at %lluHz: %d\\n"',
-              ),
-              # Fix CVBS base clock & debug log in meson_vclk_setup (from SilentWind patch)
-              (
-                  "+\t\tif (target == MESON_VCLK_TARGET_CVBS)\n+\t\t\tphy_freq = 1296000;",
-                  "+\t\tif (target == MESON_VCLK_TARGET_CVBS)\n+\t\t\tphy_freq = 1296000000ULL;",
-              ),
-              (
-                  '+\t\tdev_err(priv->dev, "%s(target: %u, phy: %u, dac: %u, venc: %u, hdmi_use_enci: %u)\\n", __func__, target, phy_freq, dac_freq, venc_freq, hdmi_use_enci);',
-                  '+\t\tdev_dbg(priv->dev, "%s(target: %u, phy: %lluHz, dac: %lluHz, venc: %lluHz, hdmi_use_enci: %u)\\n", __func__, target, phy_freq, dac_freq, venc_freq, hdmi_use_enci);',
-              ),
-          ]
-
-          for old_s, new_s in replacements:
-              if old_s not in t:
-                  raise SystemExit(f"Pattern not found in {p}:\n{old_s}")
-              t = t.replace(old_s, new_s, 1)
-
-          p.write_text(t)
-          print(f"Successfully patched {p}")
-          PY
+      - name: Patch meson_common.inc and 0057 VCLK kHz->Hz
+        working-directory: build
+        run: python3 ../wf/.github/scripts/patch_612.py
 
       - name: Build kernel debs
+        working-directory: build
         run: |
           export GITHUB_ACTIONS=false
           sudo --preserve-env \
@@ -131,7 +55,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kernel-debs-${{ env.TARGET_KERNEL_TAG }}
-          path: output/debs/*
+          path: build/output/debs/*
 
       - name: Publish prerelease
         uses: softprops/action-gh-release@v2
@@ -143,4 +67,4 @@ jobs:
           body: |
             Experimental OneCloud kernel build based on `${{ env.TARGET_KERNEL_TAG }}` with full Meson8/Meson8b VCLK kHz->Hz (u64) fix applied to `0057-drm-meson-Meson8-Meson8b-Meson8m2-VCLK-HACK.patch`.
           files: |
-            output/debs/*
+            build/output/debs/*
