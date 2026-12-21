@@ -78,3 +78,19 @@ for old_s, new_s in replacements:
 
 p.write_text(t)
 print(f"Successfully patched {p}")
+
+# 3. Update 0052 HDMI PHY frequency limits from kHz to Hz for v6.12.123
+p52 = pathlib.Path("patch/kernel/archive/meson-6.12/0052-drm-meson-Describe-the-HDMI-PHY-frequency-limits-of-.patch")
+t52 = p52.read_text()
+assert ".max_hdmi_phy_freq = 2976000," in t52
+assert ".max_hdmi_phy_freq = 1650000," in t52
+t52 = t52.replace(".max_hdmi_phy_freq = 2976000,", ".max_hdmi_phy_freq = 2976000000ULL,", 1)
+t52 = t52.replace(".max_hdmi_phy_freq = 1650000,", ".max_hdmi_phy_freq = 1650000000,", 1)
+p52.write_text(t52)
+print(f"Successfully patched {p52}")
+
+# 4. Drop CVE patch already merged in v6.12.123
+cve = pathlib.Path("patch/kernel/archive/meson-6.12/fix-CVE-2026-98432.patch")
+if cve.exists():
+    cve.unlink()
+    print(f"Removed already-applied {cve}")
