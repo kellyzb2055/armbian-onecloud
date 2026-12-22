@@ -1,0 +1,53 @@
+name: build-kernel-only
+
+on:
+  workflow_dispatch:
+
+env:
+  SCRIPT_REPO: ${{ github.repository }}
+  SCRIPT_REF: ${{ github.ref_name }}
+  ARMBIAN_REPO: armbian/build
+  ARMBIAN_REF: main
+  TARGET_KERNEL_TAG: v6.12.123
+
+permissions:
+  contents: read
+
+jobs:
+  build-debs:
+    name: Build kernel debs (current)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout armbian/build
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ARMBIAN_REPO }}
+          ref: ${{ env.ARMBIAN_REF }}
+
+      - name: Checkout patch scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SCRIPT_REPO }}
+          ref: ${{ env.SCRIPT_REF }}
+          path: _wf
+
+      - name: Apply patch_612.py (v6.12.123 + VCLK/HDMI Hz + usb0 host)
+        run: python3 _wf/.github/scripts/patch_612.py && rm -rf _wf
+
+      - name: Build kernel & dtb debs
+        run: |
+          export GITHUB_ACTIONS=false
+          sudo --preserve-env \
+            ./compile.sh kernel \
+              ALLOW_ROOT=yes \
+              BOARD=onecloud \
+              BRANCH=current \
+              EXPERT=yes \
+              USE_CCACHE=no
+          sudo chown $(id -u):$(id -g) -R output/
+
+      - name: Upload kernel debs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: debs-current
+          path: output/debs/*
