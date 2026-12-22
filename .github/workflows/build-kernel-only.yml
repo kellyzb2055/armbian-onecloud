@@ -2,13 +2,26 @@ name: build-kernel-only
 
 on:
   workflow_dispatch:
+    inputs:
+      kernel_mode:
+        description: "Kernel version mode"
+        type: choice
+        default: latest-6.12
+        options:
+          - latest-6.12
+          - v6.12.123
+          - armbian-default
+      custom_tag:
+        description: "Optional exact kernel tag override (e.g. v6.12.130)"
+        type: string
+        required: false
+        default: ""
 
 env:
   SCRIPT_REPO: ${{ github.repository }}
   SCRIPT_REF: ${{ github.ref_name }}
   ARMBIAN_REPO: armbian/build
   ARMBIAN_REF: main
-  TARGET_KERNEL_TAG: v6.12.123
 
 permissions:
   contents: write
@@ -18,9 +31,29 @@ jobs:
     name: Build kernel debs (current)
     runs-on: ubuntu-24.04
     steps:
-      - name: Prepare release tag
+      - name: Resolve kernel tag and release metadata
         run: |
-          echo "TAG=kernel-$(date -u +'%Y%m%d-%H%M%S-UTC')" >> "$GITHUB_ENV"
+          MODE="${{ inputs.kernel_mode }}"
+          CUSTOM="${{ inputs.custom_tag }}"
+          if [[ -n "$CUSTOM" ]]; then
+            if [[ "$CUSTOM" != v* ]]; then
+              echo "::error::custom_tag must start with 'v' (e.g. v6.12.130), got: $CUSTOM"
+              exit 1
+            fi
+            RESOLVED_TAG="$CUSTOM"
+          elif [[ "$MODE" == "latest-6.12" ]]; then
+            RESOLVED_TAG="$(git ls-remote --tags --refs https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git 'refs/tags/v6.12.*' | awk '{print $2}' | sed 's|refs/tags/||' | grep -E '^v6\.12\.[0-9]+$' | sort -V | tail -n1)"
+            if [[ -z "$RESOLVED_TAG" ]]; then
+              echo "::error::Failed to resolve latest v6.12.x tag from kernel.org"
+              exit 1
+            fi
+          else
+            RESOLVED_TAG="$MODE"
+          fi
+          TAG="kernel-${RESOLVED_TAG}-$(date -u +'%Y%m%d-%H%M%S')"
+          echo "TARGET_KERNEL_TAG=${RESOLVED_TAG}" >> "$GITHUB_ENV"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "Resolved kernel tag: ${RESOLVED_TAG} (release tag: ${TAG})"
 
       - name: Checkout armbian/build
         uses: actions/checkout@v4
@@ -35,7 +68,7 @@ jobs:
           ref: ${{ env.SCRIPT_REF }}
           path: _wf
 
-      - name: Apply patch_612.py (v6.12.123 + VCLK/HDMI Hz + usb0 host)
+      - name: Apply patch_612.py (${{ env.TARGET_KERNEL_TAG }} + usb0 host)
         run: python3 _wf/.github/scripts/patch_612.py && rm -rf _wf
 
       - name: Build kernel & dtb debs
@@ -63,7 +96,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Kernel ${{ env.TARGET_KERNEL_TAG }} (${{ env.TAG }})
           body: |
-            Automated kernel-only build from \`${{ env.SCRIPT_REPO }}@${{ env.SCRIPT_REF }}\` (\`${{ github.sha }}\`).
-            Includes VCLK/HDMI Hz fixes and \`usb0\` (far port) forced to \`host\` mode.
+            Automated kernel-only build from `${{ env.SCRIPT_REPO }}@${{ env.SCRIPT_REF }}` (`${{ github.sha }}`).
+            Resolved kernel tag: `${{ env.TARGET_KERNEL_TAG }}` (mode: `${{ inputs.kernel_mode }}`, custom_tag: `${{ inputs.custom_tag || '(none)' }}`).
+            Includes `usb0` (far port) forced to `host` mode (and VCLK/HDMI Hz fixes unless `armbian-default`).
           files: |
             output/debs/*
