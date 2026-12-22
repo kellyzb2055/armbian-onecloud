@@ -94,3 +94,26 @@ cve = pathlib.Path("patch/kernel/archive/meson-6.12/fix-CVE-2026-98432.patch")
 if cve.exists():
     cve.unlink()
     print(f"Removed already-applied {cve}")
+
+# 5. Force usb0 (far port, c9040000.usb) to host mode in onecloud DTS
+# Fixes far-port enumeration failure / hang seen on both 6.1.63 and 6.12.123
+# while keeping BootROM USB burning mode unaffected.
+dts_patch = pathlib.Path("patch/kernel/archive/meson-6.12/onecloud-0001-add-dts.patch")
+td = dts_patch.read_text()
+old_hunk = "@@ -0,0 +1,410 @@"
+new_hunk = "@@ -0,0 +1,408 @@"
+old_usb0 = """+&usb0 {
++\tstatus = "okay";
++\tdr_mode = "otg";
++\tusb-role-switch;
++\trole-switch-default-mode = "host";
++};"""
+new_usb0 = """+&usb0 {
++\tstatus = "okay";
++\tdr_mode = "host";
++};"""
+assert td.count(old_hunk) == 1, f"Expected 1 hunk header {old_hunk} in {dts_patch}"
+assert td.count(old_usb0) == 1, f"Expected 1 &usb0 block in {dts_patch}"
+td = td.replace(old_hunk, new_hunk, 1).replace(old_usb0, new_usb0, 1)
+dts_patch.write_text(td)
+print(f"Successfully patched {dts_patch} (usb0 -> host)")
