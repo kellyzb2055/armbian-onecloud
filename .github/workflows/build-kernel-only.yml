@@ -11,13 +11,17 @@ env:
   TARGET_KERNEL_TAG: v6.12.123
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-debs:
     name: Build kernel debs (current)
     runs-on: ubuntu-24.04
     steps:
+      - name: Prepare release tag
+        run: |
+          echo "TAG=kernel-$(date -u +'%Y%m%d-%H%M%S-UTC')" >> "$GITHUB_ENV"
+
       - name: Checkout armbian/build
         uses: actions/checkout@v4
         with:
@@ -51,3 +55,15 @@ jobs:
         with:
           name: debs-current
           path: output/debs/*
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: Kernel ${{ env.TARGET_KERNEL_TAG }} (${{ env.TAG }})
+          body: |
+            Automated kernel-only build from \`${{ env.SCRIPT_REPO }}@${{ env.SCRIPT_REF }}\` (\`${{ github.sha }}\`).
+            Includes VCLK/HDMI Hz fixes and \`usb0\` (far port) forced to \`host\` mode.
+          files: |
+            output/debs/*
